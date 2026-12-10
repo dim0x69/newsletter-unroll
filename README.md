@@ -8,7 +8,9 @@ Unrolls security newsletters into their links: one RSS feed per newsletter, one 
 
 `newsletters.toml` lists the newsletters: their own RSS or Atom feed, and whether the full issue is in the feed or only on the issue's web page.
 
-`scripts/unroll.py` takes each newsletter's issues of the last 30 days and turns every relevant link into an RSS item: title = link text, link = URL, description = the issue it came from. It leaves out links to the newsletter's own site, bare social profiles, share and subscribe links, podcast apps, images, and any `skip_domains` of the newsletter. No newsletter text is copied.
+`scripts/unroll.py` takes each newsletter's issues of the last 30 days and turns every relevant link into an RSS item: title = the linked page's title, link = URL, description = the link text and the issue it came from. It leaves out links to the newsletter's own site, bare social profiles, share and subscribe links, podcast apps, images, and any `skip_domains` of the newsletter. No newsletter text is copied.
+
+**Titles** come from each linked page (`og:title`, `twitter:title` or `<title>`). Each URL is fetched once; the titles are cached in `titles.json`, which the workflow publishes with the feeds and downloads again on the next run. Where a page can't be fetched (paywall, bot check, login wall like X) or only has a generic title, the item title is the link text and the domain, e.g. `said (reuters.com)`; pages without a title are retried after 7 days.
 
 The `unroll` workflow runs every 6 hours (and on changes to the list, the script or the workflow) and deploys the feeds to GitHub Pages.
 

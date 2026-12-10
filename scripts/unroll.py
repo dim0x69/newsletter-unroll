@@ -7,10 +7,12 @@
 # ///
 """Unroll the newsletters in newsletters.toml into one RSS feed per newsletter, one item per link.
 
-Usage: uv run scripts/unroll.py [newsletters.toml] [--out site] [--site-url URL]
+Usage: uv run scripts/unroll.py [newsletters.toml] [--out site] [--site-url URL] [--cache titles.json]
 
-Each relevant outgoing link of an issue becomes an item: title = the link text, link = the URL,
-description = the issue it came from. Left out: links to the newsletter's own site, bare social
+Each relevant outgoing link of an issue becomes an item: title = the linked page's title, link = the URL,
+description = the link text and the issue it came from. Page titles come from og:title, twitter:title
+or <title>; each URL is fetched once and its title kept in a JSON cache (--cache). If a page can't be
+fetched (paywall, bot check, login wall), the title falls back to the link text and the domain. Left out: links to the newsletter's own site, bare social
 profiles, share and subscribe links, podcast apps, images and links that only wrap an image, and the
 newsletter's skip_domains. No newsletter text is copied.
 
@@ -23,6 +25,8 @@ WordPress.com blocks the TLS handshake of the older system OpenSSL (Ubuntu 24.04
 "Checking your browser...", but lets the newer OpenSSL of uv's builds through.
 """
 import argparse
+import asyncio
+import json
 import datetime as dt
 import html
 import os
@@ -57,6 +61,15 @@ SOCIAL_HOSTS = {"twitter.com", "x.com", "bsky.app", "tiktok.com", "threads.net",
                 "patreon.com", "linkedin.com", "youtube.com", "facebook.com", "mastodon.social", "infosec.exchange"}
 PODCAST_HOSTS = {"podcasts.apple.com", "open.spotify.com", "overcast.fm", "pca.st", "pocketcasts.com",
                  "music.amazon.com", "castbox.fm", "podcasts.google.com", "music.youtube.com"}
+BLOCK_TITLE = re.compile(r"^(just a moment|access denied|attention required|are you a robot|security verification|"
+                         r"checking your browser|verify you are human|403 forbidden|404 not found|not found|"
+                         r"page not found|error|robot check|captcha)|are you a robot|- are you a robot", re.I)
+GENERIC_TITLE = re.compile(r"^(reddit|pony mail|telegram widget|build software better, together|loading\.*|home|welcome|"
+                           r"help|nvd - home|log ?in|sign in)$", re.I)
+NO_TITLE_HOSTS = {"x.com", "twitter.com", "bsky.app", "linkedin.com", "facebook.com", "instagram.com", "threads.net"}
+TITLE_FETCHES = 16       # parallel page fetches for titles
+TITLE_BYTES = 300_000    # read at most this much of a page to find its title
+TITLE_RETRY_DAYS = 7     # retry pages whose title couldn't be fetched after this many days
 DEFAULT_MIN_LINKS = 5
 DAYS = 30            # issues older than this are left out of the feeds
 STALE_DAYS = 45      # only a warning: a quiet newsletter is not a broken one
@@ -155,7 +168,77 @@ def unroll(client: httpx.Client, newsletter: dict) -> tuple[list[Issue], int, bo
     return issues, latest_links or 0, stale
 
 
-def write_feed(newsletter: dict, issues: list[Issue], path: pathlib.Path, site_url: str) -> int:
+def page_title(head: str) -> str | None:
+    soup = BeautifulSoup(head, "html.parser")
+    for attrs in ({"property": "og:title"}, {"name": "twitter:title"}):
+        tag = soup.find("meta", attrs=attrs)
+        if tag and tag.get("content", "").strip():
+            return re.sub(r"\s+", " ", tag["content"]).strip()
+    if soup.title and soup.title.get_text(strip=True):
+        return re.sub(r"\s+", " ", soup.title.get_text()).strip()
+    return None
+
+
+async def fetch_title(client: httpx.AsyncClient, url: str) -> str | None:
+    """The page's title, or None if the page can't be fetched, is blocked, or isn't HTML."""
+    try:
+        async with client.stream("GET", url) as response:
+            if response.status_code != 200 or "html" not in response.headers.get("content-type", ""):
+                return None
+            head = b""
+            async for chunk in response.aiter_bytes():
+                head += chunk
+                if len(head) > TITLE_BYTES or b"</head>" in head.lower():
+                    break
+    except (httpx.HTTPError, UnicodeError):
+        return None
+    title = page_title(head.decode(response.encoding or "utf-8", "replace"))
+    # judge the title, not the page: many normal pages mention "captcha" in their scripts
+    return None if not title or BLOCK_TITLE.search(title) else title
+
+
+async def fetch_titles(urls: list[str]) -> dict[str, str | None]:
+    limit = asyncio.Semaphore(TITLE_FETCHES)
+    async with httpx.AsyncClient(http2=True, headers=HEADERS, follow_redirects=True, timeout=15) as client:
+        async def one(url: str) -> tuple[str, str | None]:
+            async with limit:
+                return url, await fetch_title(client, url)
+        return dict(await asyncio.gather(*(one(u) for u in urls)))
+
+
+def update_titles(cache: dict, issues: list[Issue]) -> tuple[int, int]:
+    """Fetch the titles of links not in the cache (or failed more than TITLE_RETRY_DAYS ago)."""
+    now = dt.datetime.now(dt.UTC)
+    todo = set()
+    for issue in issues:
+        for url, _ in issue.links:
+            if (urlparse(url).hostname or "").removeprefix("www.") in NO_TITLE_HOSTS:
+                continue
+            cached = cache.get(url)
+            if cached is None or (cached["title"] is None
+                                  and (now - dt.datetime.fromisoformat(cached["checked"])).days >= TITLE_RETRY_DAYS):
+                todo.add(url)
+    found = asyncio.run(fetch_titles(sorted(todo))) if todo else {}
+    for url, title in found.items():
+        cache[url] = {"title": title, "checked": now.isoformat(timespec="seconds")}
+    return len(todo), sum(1 for t in found.values() if t)
+
+
+def item_title(url: str, text: str, cache: dict) -> str:
+    """The page title, unless it's missing or says less than the link text (generic, or 1-2 words)."""
+    title = (cache.get(url) or {}).get("title")
+    weak = not title or GENERIC_TITLE.match(title) or (len(title.split()) <= 2 and len(text.split()) >= 3)
+    if title and not weak:
+        return title
+    host = (urlparse(url).hostname or "").removeprefix("www.")
+    if title and not text:
+        return title
+    if host in ("x.com", "twitter.com") and "/status/" in url:
+        return f"Post by @{urlparse(url).path.split('/')[1]} on X" + (f": {text}" if text else "")
+    return f"{text} ({host})" if text else url
+
+
+def write_feed(newsletter: dict, issues: list[Issue], path: pathlib.Path, site_url: str, titles: dict) -> int:
     fg = FeedGenerator()
     fg.title(f"{newsletter['name']} (unrolled)")
     fg.link(href=newsletter["feed"], rel="alternate")
@@ -164,16 +247,17 @@ def write_feed(newsletter: dict, issues: list[Issue], path: pathlib.Path, site_u
     fg.language("en")
     count = 0
     for issue in sorted(issues, key=lambda i: i.published):
-        source = f'From {html.escape(newsletter["name"])}: <a href="{html.escape(issue.link)}">{html.escape(issue.title)}</a>'
+        source = f'{html.escape(newsletter["name"])}: <a href="{html.escape(issue.link)}">{html.escape(issue.title)}</a>'
         for url, text in issue.links:
             guid = f"{issue.link}#{url}"
             fe = fg.add_entry(order="append")
             fe.id(guid)
             fe.guid(guid, permalink=False)
-            fe.title(text or url)
+            fe.title(item_title(url, text, titles))
             fe.link(href=url)
             fe.published(issue.published)
-            fe.description(source)
+            linked = f"Linked as “{html.escape(text)}” in " if text else "Linked in "
+            fe.description(f"<p>{linked}{source}</p>")
             count += 1
     fg.rss_file(str(path), pretty=True)
     return count
@@ -184,13 +268,16 @@ def main() -> int:
     parser.add_argument("config", nargs="?", default="newsletters.toml")
     parser.add_argument("--out", default="site")
     parser.add_argument("--site-url", default="https://dim0x69.github.io/newsletter-unroll")
+    parser.add_argument("--cache", default="titles.json", help="JSON cache of page titles, read and updated")
     args = parser.parse_args()
     with open(args.config, "rb") as f:
         newsletters = tomllib.load(f)["newsletter"]
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    cache_path = pathlib.Path(args.cache)
+    titles = json.loads(cache_path.read_text()) if cache_path.exists() else {}
 
-    rows, failed = [], False
+    results, failed = [], False  # (newsletter, path, issues or None, status)
     with httpx.Client(http2=True, headers=HEADERS, follow_redirects=True, timeout=30) as client:
         for newsletter in newsletters:
             name, path = newsletter["name"], out / f"{newsletter.get('slug', slug(newsletter['name']))}.xml"
@@ -199,13 +286,13 @@ def main() -> int:
                 issues, latest_links, stale = unroll(client, newsletter)
                 if latest_links < minimum:
                     raise RuntimeError(f"latest issue has only {latest_links} links (minimum {minimum})")
-                items = write_feed(newsletter, issues, path, args.site_url)
                 status = "ok" + (f" (no new issue for over {STALE_DAYS} days)" if stale else "")
-                print(f"ok     {name}: {len(issues)} issues, {items} links, latest issue {latest_links} links")
+                print(f"ok     {name}: {len(issues)} issues, latest issue {latest_links} links")
                 if stale:
                     print(f"::warning title=Newsletter quiet::{name}: no new issue for over {STALE_DAYS} days")
+                results.append((newsletter, path, issues, status))
             except (httpx.HTTPError, RuntimeError, KeyError) as error:
-                failed, items = True, 0
+                failed = True
                 status = f"**FAILED**: {error}"
                 print(f"FAILED {name}: {error}")
                 print(f"::error title=Newsletter failed::{name}: {error}")
@@ -216,7 +303,17 @@ def main() -> int:
                         status += " (kept the previously published feed)"
                 except httpx.HTTPError:
                     pass
-            rows.append((name, path.name, status, items))
+                results.append((newsletter, path, None, status))
+
+    all_issues = [issue for _, _, issues, _ in results if issues for issue in issues]
+    fetched, with_title = update_titles(titles, all_issues)
+    print(f"titles: fetched {fetched} new pages, {with_title} with a title; {len(titles)} in cache")
+    cache_path.write_text(json.dumps(titles, indent=0, sort_keys=True))
+
+    rows = []
+    for newsletter, path, issues, status in results:
+        items = write_feed(newsletter, issues, path, args.site_url, titles) if issues is not None else 0
+        rows.append((newsletter["name"], path.name, status, items))
 
     links = "".join(f'<li><a href="{p}">{html.escape(n)}</a> ({i} links)</li>' for n, p, _, i in rows if (out / p).exists())
     (out / "index.html").write_text(

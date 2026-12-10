@@ -33,10 +33,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - name: Restore the page-title cache from the published site
+        run: |
+          mkdir -p site
+          curl -fsSL https://dim0x69.github.io/newsletter-unroll/titles.json -o site/titles.json || echo "no cache yet"
       - name: Unroll newsletters
         id: unroll
         continue-on-error: true
-        run: uv run scripts/unroll.py newsletters.toml --out site --site-url https://dim0x69.github.io/newsletter-unroll
+        run: >
+          uv run scripts/unroll.py newsletters.toml --out site --cache site/titles.json
+          --site-url https://dim0x69.github.io/newsletter-unroll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
