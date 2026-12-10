@@ -20,6 +20,10 @@ The `unroll` workflow runs every 6 hours (and on changes to the list, the script
 
 A newsletter with no new issue for 45 days is only a warning.
 
+## Scraping notes
+
+What worked and what didn't when fetching newsletters and linked pages (TLS and bot checks, paywalls, Feedly's limits) is written down at the top of `scripts/unroll.py`. Read it before changing how pages are fetched.
+
 ## Run locally
 
 ```sh
