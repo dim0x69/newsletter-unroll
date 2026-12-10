@@ -38,15 +38,3 @@ name = "This Week In 4n6"
 feed = "https://thisweekin4n6.wordpress.com/feed/"
 text = "page"
 content = ".entry-content"
-
-[[newsletter]]
-name = "Computer Newsletter Attack"
-feed = "https://buttondown.com/grugq/rss"
-text = "feed"
-textless_links = true  # mostly embedded tweets, whose links carry no text
-
-[[newsletter]]
-name = "Bad Sector Labs"
-feed = "https://blog.badsectorlabs.com/feeds/all.atom.xml"
-text = "feed"
-min_links = 1  # latest post is "Taking a Break" (2026-04) with few links

@@ -70,8 +70,8 @@ WordPress.com blocks the TLS handshake of the older system OpenSSL (Ubuntu 24.04
 # Link extraction:
 # - feedparser drops Risky.Biz's embedded podcast player (logo, episode and podcast-app links) from
 #   content:encoded; that is wanted, not a bug.
-# - Computer Newsletter Attack's issues are mostly embedded tweets whose links have no text, hence
-#   textless_links = true for it in newsletters.toml.
+# - Computer Newsletter Attack's issues are mostly embedded tweets whose links have no text; it needed
+#   textless_links = true. It and Bad Sector Labs were dropped on 2026-12-10: no issue in 30 days.
 # ---------------------------------------------------------------------------------------------------
 import argparse
 import asyncio
