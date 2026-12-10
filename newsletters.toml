@@ -1,6 +1,7 @@
 # Newsletters to unroll.
 #
 # name       display name
+# slug       optional: file name of the feed on GitHub Pages (default: the name in lowercase with dashes)
 # feed       the newsletter's own RSS or Atom feed
 # text       where the full issue is: "feed" (in the feed entry) or "page" (the feed has only an excerpt;
 #            fetch the issue's web page from the entry's link)
@@ -28,6 +29,7 @@ text = "feed"
 
 [[newsletter]]
 name = "Risky.Biz"
+slug = "risky"  # was risky-biz.xml until 2026-12-10; renamed so Feedly loads it fresh
 feed = "https://news.risky.biz/rss/"
 text = "feed"
 
