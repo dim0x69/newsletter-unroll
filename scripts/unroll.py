@@ -24,10 +24,59 @@ Runs on uv's own Python build (python-preference = only-managed), not the system
 WordPress.com blocks the TLS handshake of the older system OpenSSL (Ubuntu 24.04: 3.0) with
 "Checking your browser...", but lets the newer OpenSSL of uv's builds through.
 """
+# ---------------------------------------------------------------------------------------------------
+# SCRAPING NOTES: what was tested on 2026-12-09/10, from a home connection and from GitHub's
+# ubuntu-latest runners (Azure addresses). Results were the same in both places unless noted.
+#
+# Newsletters (the only pages this script must fetch):
+# - Every newsletter's own RSS/Atom feed can be fetched without login or token.
+# - Full issue in the feed: Entra.News and Defender Weekly (Substack), this week in security and
+#   Risky.Biz (Ghost) in content:encoded; Bad Sector Labs in Atom <content>; Computer Newsletter
+#   Attack (Buttondown) in <description>, i.e. feedparser's `summary`.
+# - Excerpt only: This Week In 4n6 (WordPress.com, ~120 characters). Its issue page is complete
+#   (7 sections, ~570 links); the issue body is `.entry-content`.
+# - Feedly holds the same excerpt for 4n6 and never filled `fullContent` for it, so Feedly is no
+#   way around a short feed. The Feedly API has no lookup by URL either: /v3/entries and /v3/tags
+#   take entry ids only, and POST /v3/entries stores text you send without fetching the page.
+# - Claude's WebFetch tool is no good for long newsletter pages: on the 64k-character 4n6 issue it
+#   returned the first ~40k characters verbatim and a partly wrong summary of the rest.
+#
+# TLS handshake, not headers, decides WordPress.com's bot check:
+# - Python 3.12 from Ubuntu 24.04 (system OpenSSL 3.0.13; GitHub's ubuntu-latest is the same) got
+#   HTTP 403 "Checking your browser..." for the 4n6 feed and page, reproducibly, with any headers.
+# - The same code on uv's managed Python (3.13 with OpenSSL 3.5.4 locally, 3.15 with OpenSSL 3.5.10
+#   on the runner) gets HTTP 200. Hence python-preference = "only-managed" above.
+# - curl 8.5.0 (also OpenSSL 3.0.13) got through, so it's Python's handshake on the old OpenSSL, not
+#   the OpenSSL version alone.
+# - With managed Python, Chrome-like headers, a bare User-Agent, httpx's default User-Agent and an
+#   honest bot User-Agent all got HTTP 200 from 4n6. The Chrome-like headers are kept because they
+#   cost nothing; they are not what makes it work.
+# - httpx needs its brotli and zstd extras: without them a server answering with br or zstd gives
+#   undecoded bytes (seen with Bad Sector Labs' Atom feed).
+#
+# Linked pages (only for titles; a failure here only costs a nicer title):
+# - About 82-85% of ~2,400 linked pages give a usable title, locally and on the runner.
+# - No title, blocked or paywalled: reuters.com (401), bloomberg.com (403 "Are you a robot?"),
+#   ft.com (403 "Security verification"), bleepingcomputer.com (403 Cloudflare "Just a moment..."),
+#   cisa.gov (403 "Access Denied"), nytimes.com, wsj.com, axios.com, apnews.com, medium.com.
+#   JavaScript-only pages without a title in the HTML: cve.org, Pony Mail list archives.
+# - X, Bluesky, LinkedIn and other login-walled sites are not fetched at all (NO_TITLE_HOSTS). X
+#   without login shows next to nothing, and its terms forbid scraping; posts get "Post by @user on X".
+# - Don't detect block pages by searching the page body: GitHub pages mention "captcha" in their
+#   scripts, which marked 111 GitHub links as blocked. Judge the title instead (BLOCK_TITLE).
+# - Some pages give only a generic title ("Reddit", "Pony Mail", "Loading...", GitHub's "Build
+#   software better, together"); GENERIC_TITLE falls back to the link text for those.
+#
+# Link extraction:
+# - feedparser drops Risky.Biz's embedded podcast player (logo, episode and podcast-app links) from
+#   content:encoded; that is wanted, not a bug.
+# - Computer Newsletter Attack's issues are mostly embedded tweets whose links have no text, hence
+#   textless_links = true for it in newsletters.toml.
+# ---------------------------------------------------------------------------------------------------
 import argparse
 import asyncio
-import json
 import datetime as dt
+import json
 import html
 import os
 import pathlib
