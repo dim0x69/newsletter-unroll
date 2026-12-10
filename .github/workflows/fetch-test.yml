@@ -1,0 +1,18 @@
+name: fetch-test
+
+# Manual test: can a GitHub-hosted runner fetch the newsletter feeds and pages?
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch
+        run: scripts/fetch.sh urls.txt out
+      - name: Check
+        run: python3 -I scripts/check.py out

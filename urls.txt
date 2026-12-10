@@ -1,0 +1,10 @@
+# Newsletter RSS feeds
+https://entra.news/feed
+https://defender.admin.news/feed
+https://this.weekinsecurity.com/past-issues/rss/
+https://news.risky.biz/rss/
+https://thisweekin4n6.wordpress.com/feed/
+https://buttondown.com/grugq/rss
+https://blog.badsectorlabs.com/feeds/all.atom.xml
+# Newsletter pages (feed has only an excerpt)
+https://thisweekin4n6.com/2026/12/06/week-49-2026/
