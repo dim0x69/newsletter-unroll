@@ -12,7 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Python and OpenSSL used
+        run: uv run --python-preference only-managed --python '>=3.13' python -c "import ssl, sys; print(sys.version.split()[0], ssl.OPENSSL_VERSION)"
       - name: Fetch
-        run: scripts/fetch.sh urls.txt out
+        run: uv run scripts/fetch.py urls.txt out
       - name: Check
-        run: python3 -I scripts/check.py out
+        run: uv run scripts/check.py out

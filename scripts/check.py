@@ -1,3 +1,7 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
 """Summarise each fetched file: RSS/Atom feed stats, or HTML page stats and bot-block markers."""
 import pathlib, re, sys
 import xml.etree.ElementTree as ET
