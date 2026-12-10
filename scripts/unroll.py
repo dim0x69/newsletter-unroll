@@ -298,7 +298,10 @@ def write_feed(newsletter: dict, issues: list[Issue], path: pathlib.Path, site_u
     for issue in sorted(issues, key=lambda i: i.published):
         source = f'{html.escape(newsletter["name"])}: <a href="{html.escape(issue.link)}">{html.escape(issue.title)}</a>'
         for url, text in issue.links:
-            guid = f"{issue.link}#{url}"
+            # The "v2:" prefix was added once on 2026-12-10 so Feedly re-ingests the items with page
+            # titles (it keeps the title of a guid it has seen). Changing the guid scheme again makes
+            # every feed reader load all items a second time.
+            guid = f"v2:{issue.link}#{url}"
             fe = fg.add_entry(order="append")
             fe.id(guid)
             fe.guid(guid, permalink=False)
