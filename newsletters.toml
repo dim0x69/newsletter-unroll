@@ -4,13 +4,17 @@
 # feed       the newsletter's own RSS or Atom feed
 # text       where the full issue is: "feed" (in the feed entry) or "page" (the feed has only an excerpt;
 #            fetch the issue's web page from the entry's link)
-# min_links  optional, default 5: fewer story links in the latest issue counts as a failed extraction
+# content    for text = "page": CSS selector of the issue's body on the page (default "article")
+# min_links  optional, default 5: fewer links in the latest issue counts as a failed extraction
 # textless_links  optional, default false: also count links without visible text (e.g. embedded tweets)
+# skip_domains  optional: domains whose links are left out (besides the newsletter's own site, social
+#            profiles, share and subscribe links, podcast apps and images, which are always left out)
 
 [[newsletter]]
 name = "Entra.News"
 feed = "https://entra.news/feed"
 text = "feed"
+skip_domains = ["entra.chat"]  # the podcast's app links
 
 [[newsletter]]
 name = "Defender Weekly"
@@ -31,6 +35,7 @@ text = "feed"
 name = "This Week In 4n6"
 feed = "https://thisweekin4n6.wordpress.com/feed/"
 text = "page"
+content = ".entry-content"
 
 [[newsletter]]
 name = "Computer Newsletter Attack"
@@ -42,3 +47,4 @@ textless_links = true  # mostly embedded tweets, whose links carry no text
 name = "Bad Sector Labs"
 feed = "https://blog.badsectorlabs.com/feeds/all.atom.xml"
 text = "feed"
+min_links = 1  # latest post is "Taking a Break" (2026-04) with few links

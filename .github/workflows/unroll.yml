@@ -1,0 +1,51 @@
+name: unroll
+
+# Builds one RSS feed per newsletter (one item per link) and publishes them on GitHub Pages.
+# Fails when any newsletter in newsletters.toml can't be fetched or extracted; the other feeds are
+# still published, and a failed newsletter keeps its previously published feed.
+# GitHub notifies about failed scheduled runs the user who last changed the schedule.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - newsletters.toml
+      - scripts/unroll.py
+      - .github/workflows/unroll.yml
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  unroll:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Unroll newsletters
+        id: unroll
+        continue-on-error: true
+        run: uv run scripts/unroll.py newsletters.toml --out site --site-url https://dim0x69.github.io/newsletter-unroll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
+      - name: Fail if a newsletter failed
+        if: steps.unroll.outcome == 'failure'
+        run: |
+          echo "::error::At least one newsletter failed; see the Unroll newsletters step"
+          exit 1
