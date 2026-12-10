@@ -1,0 +1,25 @@
+name: check-newsletters
+
+# Fails when any newsletter in newsletters.toml can't be fetched or extracted.
+# GitHub notifies about failed scheduled runs the user who last changed the schedule.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - newsletters.toml
+      - scripts/check_newsletters.py
+      - .github/workflows/check-newsletters.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Check newsletters
+        run: uv run scripts/check_newsletters.py newsletters.toml

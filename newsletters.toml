@@ -1,0 +1,44 @@
+# Newsletters to unroll.
+#
+# name       display name
+# feed       the newsletter's own RSS or Atom feed
+# text       where the full issue is: "feed" (in the feed entry) or "page" (the feed has only an excerpt;
+#            fetch the issue's web page from the entry's link)
+# min_links  optional, default 5: fewer story links in the latest issue counts as a failed extraction
+# textless_links  optional, default false: also count links without visible text (e.g. embedded tweets)
+
+[[newsletter]]
+name = "Entra.News"
+feed = "https://entra.news/feed"
+text = "feed"
+
+[[newsletter]]
+name = "Defender Weekly"
+feed = "https://defender.admin.news/feed"
+text = "feed"
+
+[[newsletter]]
+name = "this week in security"
+feed = "https://this.weekinsecurity.com/past-issues/rss/"
+text = "feed"
+
+[[newsletter]]
+name = "Risky.Biz"
+feed = "https://news.risky.biz/rss/"
+text = "feed"
+
+[[newsletter]]
+name = "This Week In 4n6"
+feed = "https://thisweekin4n6.wordpress.com/feed/"
+text = "page"
+
+[[newsletter]]
+name = "Computer Newsletter Attack"
+feed = "https://buttondown.com/grugq/rss"
+text = "feed"
+textless_links = true  # mostly embedded tweets, whose links carry no text
+
+[[newsletter]]
+name = "Bad Sector Labs"
+feed = "https://blog.badsectorlabs.com/feeds/all.atom.xml"
+text = "feed"
