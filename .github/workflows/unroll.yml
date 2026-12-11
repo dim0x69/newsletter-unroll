@@ -44,12 +44,17 @@ jobs:
           uv run scripts/unroll.py newsletters.toml --out site --cache site/titles.json
           --site-url https://dim0x69.github.io/newsletter-unroll
       - uses: actions/configure-pages@v5
+      # The artifact name carries the attempt number: a re-run keeps earlier attempts' artifacts,
+      # and deploy-pages fails when two artifacts in the run share its name.
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+          name: github-pages-${{ github.run_attempt }}
       - name: Deploy to GitHub Pages
         id: deploy
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
       - name: Fail if a newsletter failed
         if: steps.unroll.outcome == 'failure'
         run: |
